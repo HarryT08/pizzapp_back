@@ -8,6 +8,7 @@ import mesasRoutes from './routes/mesas-routes';
 import usuariosRoutes from './routes/usuarios-routes';
 import personasRoutes from './routes/personas-routes';
 import authRoutes from './routes/auth-routes';
+import ingredientesRoutes from './routes/ingredientes-routes';
 import comandaRoutes from './routes/comanda-routes';
 import detalleComandaRoutes from './routes/detallecomanda-routes';
 
@@ -39,6 +40,7 @@ export class App {
     this.app.use('/usuarios', usuariosRoutes);
     this.app.use('/personas', personasRoutes);
     this.app.use('/auth', authRoutes);
+    this.app.use('/ingredientes', ingredientesRoutes);
     this.app.use('/comanda', comandaRoutes);
     this.app.use('/detallecomanda', detalleComandaRoutes);
   }

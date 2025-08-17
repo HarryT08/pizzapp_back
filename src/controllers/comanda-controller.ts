@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
+import { MoreThanOrEqual, QueryRunner } from 'typeorm';
 import { Comanda } from '../entities/Comanda';
 import { DetalleComanda } from '../entities/DetalleComanda';
+import { MateriaPrima } from '../entities/MateriaPrima';
 import { setState } from './mesas-controller';
 
 /*
@@ -15,7 +17,9 @@ export const getComandaByMesa = async (req: Request, res: Response) => {
       relations: [
         'detalleComanda',
         'mesa',
-        'detalleComanda.producto'
+        'detalleComanda.producto',
+        'detalleComanda.producto.preparaciones',
+        'detalleComanda.producto.preparaciones.materiaPrima'
       ]
     });
     res.json(comanda);
@@ -37,7 +41,6 @@ export const updateStateComanda = async (req: Request, res: Response) => {
     if (comanda) {
       comanda.estado = estado;
       await comanda.save();
-      setState(parseInt(id), "Disponible");
       res.json({ message: 'Comanda actualizada' });
     } else {
       res.status(404).json({ message: 'Comanda no encontrada' });
@@ -62,46 +65,110 @@ export const getComandas = async (req: Request, res: Response) => {
 };
 
 /*
+
     TODO: Metodo para crear una comanda
     TODO: Crear el detalle comanda
     TODO: terminar pedido cambia el estado de la mesa a 'OCUPADO'
     TODO: cancelar pedido cambia el estado de la mesa a 'DISPONIBLE'
+
 */
 
-export const crearComanda = async (req: Request, res: Response) => {
-  const { carrito, observaciones, mesa, total } = req.body;
-  try {
-    const comanda = new Comanda();
-    comanda.init(total, mesa, new Date(), observaciones, 'Abierta');
-    comanda.detalleComanda = crearDetalles(carrito, comanda);
-    Comanda.save(comanda);
-    setState(mesa, 'Ocupado');
-    return res.json({ message: 'Comanda creada' });
-  } catch (error) {
-
-    console.error(error);
-    setState(mesa, 'Disponible');
-    if (error instanceof Error)
-      return res.status(500).json({ message: error.message });
+const calculateTotal = (data: any) => {
+  let total = 0;
+  for (const product of data) {
+    const { cantidad, costo } = product;
+    total += cantidad * costo;
   }
+  return total;
 };
 
-const crearDetalles = (productos: any, comanda: Comanda) => {
-  let detalles: any = [];
+export const crearComanda = async (req: Request, res: Response) => {
+  
+};
+
+const crearDetalles = async (
+  comanda: Comanda,
+  productos: any,
+  queryRunner: QueryRunner
+) => {
   for (const product of productos) {
-    for(const costoProducto of product.costoProductoTamanio){
-      const detalleComanda = new DetalleComanda();
-      detalleComanda.init(
-        0,
-        costoProducto.total, 
-        costoProducto.cantidad, 
-        costoProducto.idProducto,
-        costoProducto.tamanio
-        )
-      detalles.push(detalleComanda);
+    const subtotal = product.costo * product.cantidad;
+    const detalleComanda = new DetalleComanda();
+
+    detalleComanda.init(
+      comanda.id,
+      subtotal,
+      product.cantidad,
+      product.id,
+      product.tamanio
+    );
+
+    await queryRunner.manager.save(detalleComanda);
+  }
+
+  let preparaciones: any = [];
+
+  for (const prod of productos) {
+    const preparacion = {
+      nombre: prod.nombre,
+      cantidad: prod.cantidad,
+      tamanio: prod.tamanio,
+      ingredientes: prod.preparaciones.filter(
+        (preparacion: any) => preparacion.tamanio === prod.tamanio
+      )
+    };
+
+    preparaciones.push(preparacion);
+  }
+
+  return await descontarMaterial(preparaciones, queryRunner);
+};
+
+//¿Copilot que le falta a mi codigo para funcionar?
+
+const descontarMaterial = async (
+  preparaciones: any,
+  queryRunner: QueryRunner
+) => {
+  let notPossible: any = [];
+
+  for (const preparacion of preparaciones) {
+    const ingredientes = preparacion['ingredientes'];
+
+    for (const ingrediente of ingredientes) {
+      const gasto = ingrediente.cantidad * preparacion.cantidad;
+
+      const materiaPrima = await queryRunner.manager.findOne(MateriaPrima, {
+        where: {
+          id: ingrediente.id_materia,
+          existencia: MoreThanOrEqual(gasto),
+          deleted: false
+        }
+      });
+
+      if (!materiaPrima) {
+        let existe = notPossible.find(
+          (item: any) =>
+            item.nombre === preparacion.nombre &&
+            item.tamanio === preparacion.tamanio
+        );
+
+        if (!existe) {
+          notPossible.push({
+            nombre: preparacion.nombre,
+            tamanio: preparacion.tamanio
+          });
+        }
+
+        break;
+      }
+
+      materiaPrima.existencia -= gasto;
+      await queryRunner.manager.save(materiaPrima);
     }
   }
-  return detalles;
+
+  return notPossible;
 };
 
 /*

@@ -9,9 +9,11 @@ Metodo para obtener un producto por su id, usando el ORM de typeorm
 */
 export const getProduct = async (req: Request, res: Response) => {
   const { id } = req.params;
+  const parseId = {
+    id: Number(id)
+  };
   const product = await Producto.findOne({
-    where: {  id: parseInt(id), deleted: false },
-    relations: ['costoProductoTamanio']
+    where: parseId
   });
   return res.json(product);
 };
@@ -37,7 +39,7 @@ export const getProducts = async (req: Request, res: Response) => {
 Metodo para crear un producto, usando el ORM de typeorm
 */
 export const createProduct = async (req: Request, res: Response) => {
-  let { nombre, costos, esBebida } = req.body;
+  let { nombre, costos, preparaciones } = req.body;
   const nameClean = cleanProductName(nombre);
   const product = await searchProduct(nameClean);
 
@@ -48,11 +50,11 @@ export const createProduct = async (req: Request, res: Response) => {
   }  
 
   try {
+
     const newProduct = new Producto();
     newProduct.init(nameClean, costos);
-    newProduct.esBebida = esBebida;
-    newProduct.costoProductoTamanio = initializePriceBySize(0, costos);
-    Producto.save(newProduct);
+    //Initialize atributes of newProduct
+    uploadPreparationsAndPriceBySize(newProduct, costos, preparaciones);  
 
     return res.status(201).json({
       message: 'Producto creado con exito'
@@ -67,12 +69,9 @@ export const createProduct = async (req: Request, res: Response) => {
 };
 
 const uploadPreparationsAndPriceBySize = async (product : Producto, costos : {}, preparaciones : {}) => {
-  //Borramos los costos anteriores
-  try{
-    await CostoProductoTamanio.delete({idProducto : product.id});
-  }catch(error){
-    console.error(error);
-  }
+  product.costoProductoTamanio = initializePriceBySize(product.id, costos);
+  product.preparaciones = initializePreparation(product.id, preparaciones);   
+  await product.save();
 }
 
 /**
@@ -91,6 +90,22 @@ const initializePriceBySize = (provisional : number, costos : {}) => {
   });
   return costosProductos;
 }
+
+/**
+ * @param provisional ID provisional para poder ejecutar el init de Preparacion
+ * @param presentaciones Objeto con las presentaciones de cada producto
+ * @returns array con cada una de las 'Preparaciones' inicializado
+ */
+const initializePreparation = (provisional: number, presentaciones: any) => {
+  let data: Preparacion[] = [];
+  presentaciones.forEach((presentacion: any) => {
+    const { tamanio, cantidad, id_materia } = presentacion;
+    const preparacion = new Preparacion();
+    preparacion.init(provisional, id_materia, tamanio, cantidad);
+    data.push(preparacion);
+  });
+  return data;
+};
 
 
 const searchProduct = async (nombre: string) => {
@@ -138,21 +153,15 @@ Metodo para actualizar un producto, usando el ORM de typeorm
 */
 export const updateProduct = async (req: Request, res: Response) => {
   const id = Number.parseInt(req.params['id']);
-  let { nombre, costos, preparaciones, esBebida } = req.body;
-  const producto = await Producto.findOne({ 
-    where: {
-      id: id, 
-      deleted: false 
-    },
-    relations: ['costoProductoTamanio']
-  });
+  console.log('id del producto' , id)
+  let { nombre, costos, preparaciones } = req.body;
+  const producto = await Producto.findOneBy({ id: id, deleted: false });
   if (!producto) return res.status(404).json({ message: 'Producto no encontrado' });
   
   try {
     producto.nombre = nombre;
-    producto.esBebida = esBebida;
     uploadPreparationsAndPriceBySize(producto, costos, preparaciones);
-    producto.costoProductoTamanio = initializePriceBySize(producto.id, costos);
+    //await updatePreparations(producto, preparaciones); // esta linea debemos quitarla o hacer el cascade para ambas cosas    
     await producto.save();
     res.status(204).json({ message: 'Producto actualizado' });
   } catch (error) {
@@ -160,4 +169,62 @@ export const updateProduct = async (req: Request, res: Response) => {
     if (error instanceof Error)
       return res.status(500).json({ message: error.message });
   }
+};
+
+async function updatePreparations(product: Producto, chosen: any) {
+  for (const presentacion of chosen) {
+    const id = product.id;
+
+    const idMateria = presentacion.materiaPrima.id;
+    const cantidad = presentacion.cantidad;
+    const query =
+      'UPDATE preparacion SET cantidad = ?  WHERE id_producto = ? AND id_materia = ? AND tamanio = ?';
+    await Preparacion.query(query, [
+      cantidad,
+      id,
+      idMateria,
+      presentacion.tamanio
+    ]);
+  }
+}
+
+export const getProductsAndPreparations = async (req: Request, res: Response) => {
+  const productos = await Producto.find({
+    where: { deleted: false },
+    relations: ['preparaciones', 'preparaciones.materiaPrima']
+  });
+  for (const producto of productos) {
+    let records: Record<string, number> = {};
+    for (const preparacion of producto.preparaciones) {
+      let tamanio = preparacion.tamanio;
+      let maxToPrepare = Math.floor(
+        preparacion.materiaPrima.existencia / preparacion.cantidad
+      );
+
+      if (records[tamanio] === undefined) {
+        records[tamanio] = maxToPrepare;
+      }
+      records[tamanio] = Math.min(records[tamanio], maxToPrepare);
+    }
+    producto.preparar = records;
+  }
+  return res.json(productos);
+};
+/*
+Metodo para obtener los productos y sus preparaciones por id del producto, usando el ORM de typeorm
+*/
+export const getProductAndPreparations = async (
+  req: Request,
+  res: Response
+) => {
+  const { id } = req.params;
+  const producto = await Producto.find({
+    where: { id: parseInt(id), deleted: false },
+    relations: ['preparaciones', 'preparaciones.materiaPrima']
+  });
+
+  if (!producto)
+    return res.status(404).json({ message: 'Producto no encontrado' });
+
+  return res.status(200).json(producto);
 };

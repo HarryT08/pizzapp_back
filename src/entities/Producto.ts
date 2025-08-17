@@ -7,6 +7,7 @@ import {
     JoinTable,
     OneToMany
 } from 'typeorm';
+import { MateriaPrima } from './MateriaPrima';
 import { Preparacion } from './Preparacion';
 import { CostoProductoTamanio } from './CostoProductoTamanio';
 
@@ -25,15 +26,28 @@ export class Producto extends BaseEntity{
     @Column( {default : false} )
     deleted: boolean;
 
+    //category : string
+
     @OneToMany(() => CostoProductoTamanio,(costoProductoTamanio) => costoProductoTamanio.producto, {cascade : true})
     costoProductoTamanio : CostoProductoTamanio[];
-
-    @Column({ default : false })
-    esBebida: boolean;
 
     constructor(){
         super();
     }
+    
+    @ManyToMany(() => MateriaPrima, materiaPrima => materiaPrima.productos, {cascade : true})
+    @JoinTable({
+        name : 'preparacion',
+        joinColumn : {
+            name : 'id_producto',
+        },
+        inverseJoinColumn : {
+            name : 'id_materia',
+        },
+    })
+    ingredientes : MateriaPrima[];
+
+    preparar : Record<string, number>;
     
     init(nombre:string, costo:[]): void {
         this.nombre = nombre;

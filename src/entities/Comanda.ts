@@ -33,7 +33,7 @@ export class Comanda extends BaseEntity{
     @Column()
     estado: string;
 
-    @OneToMany(() => DetalleComanda, (detalleComanda) => detalleComanda.comanda,  {cascade : true})
+    @OneToMany(() => DetalleComanda, (detalleComanda) => detalleComanda.comanda)
     detalleComanda: DetalleComanda[];
 
     @Column()

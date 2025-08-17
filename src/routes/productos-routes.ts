@@ -6,12 +6,20 @@ import {
   createProduct,
   getProducts,
   deleteProduct,
-  updateProduct
+  updateProduct,
+  getProductsAndPreparations,
+  getProductAndPreparations,
 } from "../controllers/products-controller";
 
 router.route("/")
         .get(getProducts)
         .post(createProduct);
+
+router.route("/productsAndPreparations")
+        .get(getProductsAndPreparations);
+
+router.route("/productsAndPreparations/:id")
+        .get(getProductAndPreparations);
 
 router.route("/:id")
         .get(getProduct)
